@@ -7,6 +7,12 @@ import org.junit.Test
 
 class AndroidNodeStoreTest {
     @Test
+    fun oversizedPayloadWithValidFirstNodeIsRejected() {
+        val payload = "trojan://fixture@localhost:443\n" + " ".repeat(8 * 1024 * 1024)
+        assertTrue(AndroidNodeStore.decodeSubscriptionPayload(payload).isEmpty())
+    }
+
+    @Test
     fun directNodeLinksAreAccepted() {
         val payload = "vless://id@example.com:443?security=tls#NL\ntrojan://pw@example.org:443#DE"
         val nodes = AndroidNodeStore.decodeSubscriptionPayload(payload)
