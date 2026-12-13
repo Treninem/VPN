@@ -3,6 +3,7 @@ package ru.amri.vpn
 import android.content.Context
 import org.json.JSONArray
 import ru.amri.vpn.security.AndroidKeystoreSecretStore
+import java.io.IOException
 import java.io.ByteArrayOutputStream
 import java.net.URL
 import java.net.URLDecoder
@@ -73,7 +74,13 @@ internal class AndroidNodeStore(context: Context) {
 
     private fun fetchProviderPayloadOffMainThread(sourceUrl: String): String? {
         var payload: String? = null
-        val worker = Thread({ payload = fetchHttpsPayload(sourceUrl) }, "amri-subscription-fetch")
+        val worker = Thread({
+            payload = try {
+                fetchHttpsPayload(sourceUrl)
+            } catch (_: IOException) {
+                null
+            }
+        }, "amri-subscription-fetch")
         worker.isDaemon = true
         worker.start()
         worker.join(FETCH_TOTAL_TIMEOUT_MS)
@@ -98,6 +105,7 @@ internal class AndroidNodeStore(context: Context) {
         }
 
         internal fun decodeSubscriptionPayload(payload: String): List<String> {
+            if (payload.length > MAX_PAYLOAD_BYTES) return emptyList()
             val direct = payload.lineSequence()
                 .map(String::trim)
                 .filter(::isSupportedNodeUri)

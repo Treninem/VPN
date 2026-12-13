@@ -315,3 +315,7 @@ Current state: PR #62 is open and mergeable, no GitHub release has been publishe
 - После этапа: WHAT / WHY / trade-offs / verification / current state / next / known issues.
 - Не писать скрытый chain-of-thought; только проверяемые инженерные решения.
 - Не утверждать релизную готовность до зелёного CI и фактической сборки artifacts.
+
+### Subscription import on the Windows and Android entry paths
+
+Windows pasted provider payloads now reuse the existing base64 decoder. The Rust parser checks the 8 MiB limit before parsing direct lines or allocating a compact copy. Android bounds pasted input by character count and handles network I/O failures inside the fetch worker so offline imports preserve the existing node list. Storage formats are unchanged. The Rust base64 regression now invokes the same import function as the Windows UI. Local verification: git diff --check and python3 scripts/verify_visual_assets.py passed. Device import, offline recovery and packet forwarding still require platform verification.
