@@ -30,7 +30,7 @@ AMRI VPN — локальный VPN-клиент для Windows и Android с н
 
 Production renderer поддерживает VLESS, VMess, Trojan, Shadowsocks, Hysteria2 и TUIC. V2Ray transports: TCP, WebSocket, gRPC, HTTP и HTTPUpgrade; TLS/Reality options materialize typed и fail-closed.
 
-WireGuard и Shadowsocks plugin links пока отклоняются fail-closed: для них ещё нет полной typed secret boundary и проверенного renderer path.
+Тестовый кандидат WireGuard принимает ссылки одного peer в формате `wg://PRIVATE_KEY@HOST:PORT?publickey=PEER_PUBLIC_KEY&address=IP/PREFIX`. Допускаются схема `wireguard://`, несколько адресов интерфейса через запятую и параметр `presharedkey`. Ключи кодируются стандартным base64, затем percent-encoding для URL. Клиент использует userspace WireGuard в sing-box и маршруты по умолчанию IPv4/IPv6. Неподдержанные параметры отклоняются. Импорт файлов wg-quick, split routing WireGuard и плагины Shadowsocks остаются вне реализованного набора.
 
 ## Что требует владельца и физических устройств
 

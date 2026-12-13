@@ -120,11 +120,6 @@ jobs:
           Copy-Item $dll.FullName dist/windows/wintun.dll
           $wintunLicense = Get-ChildItem $wintunExpanded -Recurse -File | Where-Object { $_.Name -match '^LICENSE' } | Select-Object -First 1
           if ($wintunLicense) { Copy-Item $wintunLicense.FullName dist/windows/wintun-LICENSE.txt }
-      - name: Exercise encrypted loopback transport, outage and recovery
-        shell: pwsh
-        run: |
-          $env:AMRI_TEST_CORE = (Resolve-Path dist/windows/sing-box.exe).Path
-          cargo test -p amri-node-config --test loopback_transport -- --ignored
       - name: Authenticode-sign AMRI Windows binaries
         shell: pwsh
         run: |
@@ -312,6 +307,22 @@ jobs:
             AMRI-VPN-Android.apk
             AMRI-VPN-Android.aab
           if-no-files-found: error
+
+  loopback-transport:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test encrypted forwarding, loss and recovery on local peers
+        run: |
+          set -euo pipefail
+          asset="sing-box-${SING_BOX_VERSION}-linux-amd64"
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/core.tar.gz" "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/${asset}.tar.gz"
+          echo "12cb2816b52febb356f6a885b740cc8758c3f30b8ae0ca8edba80f0d2d35343f  $RUNNER_TEMP/core.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/core.tar.gz" -C "$RUNNER_TEMP" "$asset/sing-box"
+          AMRI_TEST_CORE="$RUNNER_TEMP/$asset/sing-box" cargo test -p amri-node-config --test loopback_transport -- --ignored --test-threads=1
 
   test-packages:
     if: github.event_name == 'pull_request'

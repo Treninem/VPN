@@ -304,7 +304,7 @@ Current state: PR #62 is open and mergeable, no GitHub release has been publishe
    - Android owner release keystore + expected SHA-256 certificate fingerprint;
    - Windows public-trust code-signing PFX + expected certificate thumbprint.
    The release workflows fail closed without these secrets.
-3. WireGuard remains unsupported/fail-closed until an agreed import shape, typed multi-key secret boundary and renderer are complete.
+3. WireGuard single-peer URL support is under test. Native wg-quick files and split routes remain unsupported.
 4. PMTU telemetry should eventually feed classified evidence from the actual forwarding/transport path; generic packet loss remains forbidden.
 5. Exact replacement power PNGs remain optional owner artwork work, not a runtime/release blocker; approved byte-locked SVG controls remain canonical.
 
@@ -326,4 +326,6 @@ Windows leak protection: WFP and bypass routes now receive only the IP actually 
 
 ### Test package identity and transport recovery
 
-The PR candidate build now produces the signed Android App Bundle alongside the APK, checks both native ABI payloads, and distributes the final Windows setup/portable and Android packages together with version and individual SHA-256 sums. Production signing and publishing remain separately gated. The loopback transport test imports a Shadowsocks node through the Rust materializer, supervises the packaged core and checks delivery with a local encrypted peer present, absent and restored. This isolates the proxy path from OS route, DNS and kill-switch tests. Linux cloud compiled the test but its kernel denied the core's netlink socket; Windows candidate CI runs the network test. Review physical handoff and OS leak behavior separately.
+The PR candidate build now produces the signed Android App Bundle alongside the APK, checks both native ABI payloads, and distributes the final Windows setup/portable and Android packages together with version and individual SHA-256 sums. Production signing and publishing remain separately gated. The loopback transport test imports a Shadowsocks node through the Rust materializer, supervises the packaged core and checks delivery with a local encrypted peer present, absent and restored. This isolates the proxy path from OS route, DNS and kill-switch tests. Linux cloud compiled the test but its kernel denied the core's netlink socket; Candidate CI runs the network test on a hosted runner. Review physical handoff and OS leak behavior separately.
+
+WireGuard candidate: the shared materializer validates one peer, base64 keys, tunnel addresses and optional preshared key; the production renderer creates a userspace sing-box endpoint. Full tunnel only; unsupported options and duplicate fields fail closed. Android uses the shared materializer through JNI. The loopback integration test requires a successful HTTP response from a controlled peer, followed by failure when it is stopped. OS tunnel and device validation are separate.
