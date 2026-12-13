@@ -323,3 +323,7 @@ Windows pasted provider payloads now reuse the existing base64 decoder. The Rust
 Route recovery: Rust scoring requires at least one successful probe in the current sample set. Historical reliability alone could previously select an unreachable node. The hot pool enforces positive scores even with relaxed policy floors. Added regression coverage for a fully failed sample window.
 
 Windows leak protection: WFP and bypass routes now receive only the IP actually pinned in the transport configuration. A DNS answer with several addresses no longer opens direct routes to unused addresses. The hostname pinning test covers multiple answers and retained TLS SNI. Physical WFP enforcement still needs an elevated Windows session.
+
+### Test package identity and transport recovery
+
+The PR candidate build now produces the signed Android App Bundle alongside the APK, checks both native ABI payloads, and distributes the final Windows setup/portable and Android packages together with version and individual SHA-256 sums. Production signing and publishing remain separately gated. The loopback transport test imports a Shadowsocks node through the Rust materializer, supervises the packaged core and checks delivery with a local encrypted peer present, absent and restored. This isolates the proxy path from OS route, DNS and kill-switch tests. Linux cloud compiled the test but its kernel denied the core's netlink socket; Windows candidate CI runs the network test. Review physical handoff and OS leak behavior separately.

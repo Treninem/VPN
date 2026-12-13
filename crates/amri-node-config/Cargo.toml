@@ -13,3 +13,7 @@ thiserror.workspace = true
 base64 = "0.22"
 percent-encoding = "2"
 serde_json.workspace = true
+
+[dev-dependencies]
+amri-external-core = { path = "../amri-external-core" }
+amri-singbox-renderer = { path = "../amri-singbox-renderer" }
