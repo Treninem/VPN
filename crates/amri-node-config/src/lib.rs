@@ -67,6 +67,7 @@ pub fn materialize_connect_request(
     let raw_uri = Zeroizing::new(raw_uri);
 
     let material = match protocol {
+        NodeProtocol::WireGuard => parse_wireguard(&raw_uri, materialize)?,
         NodeProtocol::Vless => parse_vless(&raw_uri, materialize)?,
         NodeProtocol::Trojan => parse_trojan(&raw_uri, materialize)?,
         NodeProtocol::Hysteria2 => parse_hysteria2(&raw_uri, materialize)?,
@@ -396,6 +397,92 @@ fn validate_shadowsocks_parts(method: &str, password: &str) -> Result<(), NodeCo
         return Err(NodeConfigError::InvalidShadowsocks);
     }
     Ok(())
+}
+
+fn wireguard_key(value: String) -> Result<TransportSecret, NodeConfigError> {
+    let key = Zeroizing::new(value);
+    let bytes = Zeroizing::new(
+        general_purpose::STANDARD
+            .decode(key.as_bytes())
+            .map_err(|_| NodeConfigError::InvalidOption("WireGuard key"))?,
+    );
+    if bytes.len() != 32 || bytes.iter().all(|byte| *byte == 0) {
+        return Err(NodeConfigError::InvalidOption("WireGuard key"));
+    }
+    Ok(TransportSecret::new(
+        general_purpose::STANDARD.encode(&*bytes),
+    ))
+}
+
+fn parse_wireguard(
+    raw: &str,
+    materialize: MaterializeOptions,
+) -> Result<MaterializedNode, NodeConfigError> {
+    let url = Url::parse(raw).map_err(|_| NodeConfigError::InvalidUri)?;
+    if url.password().is_some() || !matches!(url.path(), "" | "/") {
+        return Err(NodeConfigError::InvalidUri);
+    }
+    let private_key = wireguard_key(decode_component(url.username())?)?;
+    let mut peer_public_key = None;
+    let mut preshared_key = None;
+    let mut options = base_options(materialize);
+    for (name, value) in url.query_pairs() {
+        match name.as_ref() {
+            "publickey" if peer_public_key.is_none() => {
+                peer_public_key = Some(
+                    wireguard_key(value.into_owned())?
+                        .expose_secret()
+                        .to_owned(),
+                );
+            }
+            "presharedkey" if preshared_key.is_none() => {
+                preshared_key = Some(wireguard_key(value.into_owned())?);
+            }
+            "address" if !options.contains_key("address") => {
+                let mut addresses = Vec::new();
+                for prefix in value.split(',') {
+                    let (ip, length) = prefix
+                        .trim()
+                        .split_once('/')
+                        .ok_or(NodeConfigError::InvalidOption("address"))?;
+                    let ip: std::net::IpAddr = ip
+                        .parse()
+                        .map_err(|_| NodeConfigError::InvalidOption("address"))?;
+                    let length: u8 = length
+                        .parse()
+                        .map_err(|_| NodeConfigError::InvalidOption("address"))?;
+                    if ip.is_unspecified()
+                        || ip.is_multicast()
+                        || length > if ip.is_ipv4() { 32 } else { 128 }
+                    {
+                        return Err(NodeConfigError::InvalidOption("address"));
+                    }
+                    addresses.push(format!("{ip}/{length}"));
+                }
+                options.insert("address".into(), addresses.join(","));
+            }
+            _ => return Err(NodeConfigError::InvalidOption("WireGuard parameter")),
+        }
+    }
+    if !options.contains_key("address") {
+        return Err(NodeConfigError::InvalidOption("address"));
+    }
+    let mut endpoint = endpoint_from_url(&url)?;
+    if endpoint.port == 0 {
+        return Err(NodeConfigError::MissingPort);
+    }
+    if let Some(url::Host::Ipv6(ip)) = url.host() {
+        endpoint.host = ip.to_string();
+    }
+    Ok(MaterializedNode {
+        endpoint,
+        credentials: TransportCredentials::WireGuard {
+            private_key,
+            peer_public_key: peer_public_key.ok_or(NodeConfigError::MissingCredential)?,
+            preshared_key,
+        },
+        options,
+    })
 }
 
 fn endpoint_from_url(url: &Url) -> Result<TransportEndpoint, NodeConfigError> {

@@ -232,27 +232,81 @@ Remote compare confirmed one commit ahead of `main`, zero commits behind, with e
 
 ## CURRENT STATE
 
-- Canonical `main` перед текущим визуальным этапом: `af26cc9579733a4a4fdc8c9ae46141c0d5fd3488`.
-- Его проверки полностью зелёные: Windows tests/build/smoke, Android JVM/NDK/APK, Windows installer/portable, Android APK, developer visual source и tray lifecycle.
-- Windows end-to-end VPN path, Wintun forwarding, DNS/default-route capture, supervised recovery и active-generation WFP Kill Switch реализованы и слиты.
-- Android production transport, encrypted node pool, Smart/Manual selection, VpnService/TUN forwarding and recovery реализованы и слиты.
-- VMess/VLESS/Trojan transport rendering поддерживает TCP, WebSocket, gRPC, HTTP и HTTPUpgrade; Reality/TLS options materialize typed и fail-closed.
-- Windows tray companion, optional autostart, installer/portable packaging и Android installable APK собираются CI.
-- Approved artwork remains unchanged and byte-locked.
-- Developer-only visual editing source exists and is not shipped in apps.
-- Responsive release stage adds a compact Windows shell at widths below 920 px, readable content cap for high-resolution screens, stacked narrow cards, and an Android policy for 320 dp phones, large text, landscape and tablets. PR #59 remote Windows/Android/package/signing/tray verification is green; a fresh check of the final journal-only head remains required before merge.
+- Canonical `main`: `3f3b0ab0aa3aa7b3366515ef3c4aabda2675c775`.
+- Post-merge verification after Android network-recovery hardening (#60) and release-compliance hardening (#61) is fully green:
+  - CI `37420324341`;
+  - installable packages `37420324348`;
+  - Windows tray gate `37420324384`.
+- Android stale default-network callbacks are rejected; offline start, network return during PREPARING/FAILED and Wi-Fi/mobile handoff recovery are covered by deterministic tests.
+- Windows and Android dependency compliance is automated: locked Rust inventory, Android release runtime dependency graph, third-party notices inside Windows portable + Android APK, release artifacts and checksums.
+- Windows end-to-end VPN path, Wintun forwarding, DNS/default-route capture, supervised recovery and active-generation WFP Kill Switch are implemented.
+- Android production transport, encrypted node pool, Smart/Manual selection, VpnService/TUN forwarding and recovery are implemented.
+- VMess/VLESS/Trojan/Shadowsocks/Hysteria2/TUIC rendering is production materialized; V2Ray TCP/WebSocket/gRPC/HTTP/HTTPUpgrade and typed TLS/Reality are supported fail-closed.
+- Windows tray companion, optional autostart, NSIS/portable packaging and Android installable APK are built and smoke-tested by CI.
+- Approved artwork remains unchanged and byte-locked; developer visual source is not shipped in user applications.
+
+### Active stage: Windows production signing
+
+Branch: `work/windows-production-signing`.
+
+What changed:
+
+- added `scripts/sign_windows_artifacts.ps1` with fail-closed thumbprint verification, SHA-256 Authenticode signing and post-sign verification;
+- PFX password is consumed through secure certificate import and is not passed to `signtool` process arguments;
+- PR release-candidate jobs create a short-lived self-signed code-signing certificate and exercise the complete Windows signing path without owner secrets;
+- non-PR release runs require `AMRI_WINDOWS_PFX_BASE64`, `AMRI_WINDOWS_PFX_PASSWORD` and `AMRI_WINDOWS_CERT_THUMBPRINT`;
+- production Windows app + launcher are signed before portable ZIP creation; NSIS setup is signed after build; production releases use RFC3161 timestamping;
+- `docs/RELEASE_SIGNING.md` records owner secret names, boundaries and release rules.
+
+Why: Windows public distribution must not depend on an unsigned installer/binary path, and the release gate must fail closed if owner signing material is missing or does not match the configured certificate identity.
+
+Trade-off: baseline signing uses a provider-neutral owner PFX in GitHub Secrets instead of coupling AMRI to Azure Key Vault/HSM. A hardware/cloud signing backend can later replace certificate materialization without changing application code or release artifact boundaries.
+
+Verification: PR exact-head Windows signing path and full release CI are required before merge. Owner/public-trust signing itself cannot be truthfully proven until the owner supplies the real certificate secrets; PR CI uses an intentionally ephemeral trusted test certificate only to validate the machinery.
+
+### 2026-10-11: release gate recovery and verification limits
+
+What changed: fixed two literal `\\n` sequences in `.github/workflows/release.yml` that made PowerShell parse `-Append\\n` as a parameter in both PR and owner-certificate paths. Commit `55ee146911388bd79fa63df19f2ddbcfcb2bbaa8` is on the existing PR #62 branch.
+ A follow-up static audit found `scripts/sign_windows_artifacts.ps1` had a truncated `Find-SignTool` expression and a duplicated implementation block. Commit `9660988cc918c38978d7cb16eeb4ec44dd232960` restores one complete signing path and removes only certificates newly imported by this run. Windows UI commit `96a523f12f2f5eb2fd1c7cff5fd82eeeee80c4eb` removes duplicate Smart toggles from Home and Settings, leaving one Smart/Manual selector on Home. Mode changes are disabled while connecting or protected so the visible choice cannot disagree with the active tunnel.
+Why: release-candidate run `37432109196` passed Windows tests and release compilation but failed while creating the ephemeral PR signing certificate, before signature, portable, and installer checks. The log reports `A parameter cannot be found that matches parameter name 'Append\\n'`.
+
+Trade-off: signing checks and fail-closed production secret requirements remain intact. Windows mode selection now happens in one place; the user disconnects before choosing another mode.
+
+Verification: the repaired PowerShell helper parses with zero errors in PowerShell 7. New exact-head CI, packaging, tray, Android signing, and release-candidate runs are required for the final branch head; final outcomes must be recorded after completion. Previous ordinary CI, installable packages, tray, and Android signing at `4b8aec8` succeeded; the release-candidate Windows job failed as above. The available local Windows workspace has no Rust/Gradle/ADB installation or accessible network-adapter inspection, and no owner test node/device was provided. Physical public-egress, DNS leak, Wi-Fi/mobile handoff, and sleep/resume remain unverified.
+
+Follow-up CI evidence: release-candidate run `38161051071` reached Windows Authenticode signing. `signtool sign` succeeded, but `Get-AuthenticodeSignature` returned `UnknownError` for the deliberately self-signed PR certificate. Commit `a88694e42c53217bfd56932ddbe8dda5c2cdc743` allows this trust status only in the PR test-certificate path after checking the embedded signer thumbprint; production still requires `signtool verify /pa` and `Valid`. This does not establish public trust or physical VPN readiness. Final-head release-candidate verification remains required.
+
+Current state: PR #62 remains open. No GitHub release exists. Windows/Android UI and forwarding/recovery behavior reported by prior CI are implementation claims, not physical VPN proof.
+
+Next priorities: (1) finish exact-head release-candidate signing/installer verification and fix any new failure; (2) review/merge PR #62 only after green gates; (3) run owner-node physical Windows/Android VPN tests; (4) provide owner signing material and publish a release candidate after those checks.
+
+Known risk: an OS VPN indicator alone does not prove packet forwarding or public egress. Keep PROTECTED gated on the full readiness chain.
+
+### 2026-10-11: verified release-candidate code head
+
+Code head `a88694e42c53217bfd56932ddbe8dda5c2cdc743` completed the Windows release-candidate job after the scoped self-signed certificate fix. Final journal head `30f97cceb29cd95821d902383c295c67c6de516a` completed:
+
+- CI `38161752371` — success (Windows and Android);
+- installable packages `38161752392` — success (Windows installer/portable, Android APK, visual source);
+- Windows tray `38161752356` — success;
+- Android signing `38161752369` — success with PR certificate;
+- release-candidate `38161752372` — success: Windows signed binaries, portable ZIP and NSIS installer; Android APK, compliance inventory and visual source. Publish job skipped as expected for a PR.
+
+Why/verification boundary: CI proves build, tests, artifact composition and temporary-certificate signing machinery. It does not prove a physical VPN tunnel, Wi-Fi/mobile handoff, public-trust Windows signature or owner-signed Android APK. The available Windows installation predates this branch; no connected Android device is available. The owner supplied a test subscription in chat; its URL and credentials must not be copied into this journal, CI or logs. Local system network-adapter inspection was denied, and no current-head application has been run here with Administrator permissions.
+
+Current state: PR #62 is open and mergeable, no GitHub release has been published. Next: owner-device Windows/Android egress, DNS/IP leak, handoff and sleep/resume checks; configure production signing secrets; then merge and publish a verified prerelease.
+
 
 ## Remaining release/hardening work
 
-1. Real-device E2E on Windows and Android with owner-provided test nodes and physical hardware. This cannot be truthfully replaced by CI simulation.
-2. Production signing:
-   - Android needs owner-controlled release keystore secret outside git;
-   - Windows public-trust signing needs owner-controlled code-signing certificate.
-   Without these secrets, builds can be installable/testable but should not be described as production-signed.
-3. WireGuard remains unsupported/fail-closed until an agreed import shape, typed multi-key secret boundary and renderer are complete. VMess/VLESS WS/gRPC are already supported.
-4. Complete transitive binary-license inventory before public commercial distribution; pinned direct notices are present but do not replace the audit.
-5. PMTU telemetry should eventually feed classified evidence from actual forwarding/transport path; generic loss remains forbidden.
-6. Exact replacement power PNGs are optional owner artwork work, not a runtime/release blocker; approved byte-locked SVG controls remain canonical.
+1. Real-device E2E on Windows and Android with owner-provided test nodes and physical hardware: real public egress, DNS/IP leak, Wi-Fi/mobile handoff and sleep/resume.
+2. Owner production signing material:
+   - Android owner release keystore + expected SHA-256 certificate fingerprint;
+   - Windows public-trust code-signing PFX + expected certificate thumbprint.
+   The release workflows fail closed without these secrets.
+3. WireGuard single-peer URL support is under test. Native wg-quick files and split routes remain unsupported.
+4. PMTU telemetry should eventually feed classified evidence from the actual forwarding/transport path; generic packet loss remains forbidden.
+5. Exact replacement power PNGs remain optional owner artwork work, not a runtime/release blocker; approved byte-locked SVG controls remain canonical.
 
 ## Постоянный протокол разработки
 
@@ -261,3 +315,17 @@ Remote compare confirmed one commit ahead of `main`, zero commits behind, with e
 - После этапа: WHAT / WHY / trade-offs / verification / current state / next / known issues.
 - Не писать скрытый chain-of-thought; только проверяемые инженерные решения.
 - Не утверждать релизную готовность до зелёного CI и фактической сборки artifacts.
+
+### Subscription import on the Windows and Android entry paths
+
+Windows pasted provider payloads now reuse the existing base64 decoder. The Rust parser checks the 8 MiB limit before parsing direct lines or allocating a compact copy. Android bounds pasted input by character count and performs fetching and decoding off the main thread. The activity merges successful results with the current pool on the UI thread so concurrent imports and deletions are respected. Failed fetches preserve stored nodes. Storage formats are unchanged. The Rust base64 regression now invokes the same import function as the Windows UI. Local verification: git diff --check and python3 scripts/verify_visual_assets.py passed. Device import, offline recovery and packet forwarding still require platform verification.
+
+Route recovery: Rust scoring requires at least one successful probe in the current sample set. Historical reliability alone could previously select an unreachable node. The hot pool enforces positive scores even with relaxed policy floors. Added regression coverage for a fully failed sample window.
+
+Windows leak protection: WFP and bypass routes now receive only the IP actually pinned in the transport configuration. A DNS answer with several addresses no longer opens direct routes to unused addresses. The hostname pinning test covers multiple answers and retained TLS SNI. Physical WFP enforcement still needs an elevated Windows session.
+
+### Test package identity and transport recovery
+
+The PR candidate build now produces the signed Android App Bundle alongside the APK, checks both native ABI payloads, and distributes the final Windows setup/portable and Android packages together with version and individual SHA-256 sums. Production signing and publishing remain separately gated. The loopback transport test imports a Shadowsocks node through the Rust materializer, supervises the packaged core and checks delivery with a local encrypted peer present, absent and restored. This isolates the proxy path from OS route, DNS and kill-switch tests. Linux cloud compiled the test but its kernel denied the core's netlink socket; Candidate CI runs the network test on a hosted runner. Review physical handoff and OS leak behavior separately.
+
+WireGuard candidate: the shared materializer validates one peer, base64 keys, tunnel addresses and optional preshared key; the production renderer creates a userspace sing-box endpoint. Full tunnel only; unsupported options and duplicate fields fail closed. Android uses the shared materializer through JNI. The loopback integration test requires a successful HTTP response from a controlled peer, followed by failure when it is stopped. OS tunnel and device validation are separate.

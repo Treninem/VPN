@@ -70,7 +70,10 @@ pub fn build_hot_pool(
         })
         .filter_map(|candidate| {
             let breakdown = score_candidate(candidate, profile);
-            if breakdown.score < min_score || breakdown.confidence < min_confidence {
+            if !(breakdown.score > 0.0
+                && breakdown.score >= min_score
+                && breakdown.confidence >= min_confidence)
+            {
                 return None;
             }
 
@@ -154,6 +157,20 @@ mod tests {
             quarantined: false,
             provider_weight,
         }
+    }
+
+    #[test]
+    fn failed_probes_exclude_route_even_with_zero_policy_floors() {
+        let mut route = candidate("offline", "provider", 1.0);
+        for sample in &mut route.samples {
+            sample.success = false;
+        }
+        let policy = HotPoolPolicy {
+            min_confidence: 0.0,
+            min_score: 0.0,
+            ..HotPoolPolicy::default()
+        };
+        assert!(build_hot_pool(&[route], TrafficClass::Web, policy, None, 0).is_empty());
     }
 
     #[test]

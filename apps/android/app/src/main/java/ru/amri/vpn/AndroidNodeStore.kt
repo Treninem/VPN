@@ -55,14 +55,9 @@ internal class AndroidNodeStore(context: Context) {
         }
     }
 
-    fun importText(text: String, existing: List<String> = load()): MutableList<String> {
-        val input = text.trim()
-        val payload = if (input.startsWith("https://") && !input.contains('\n') && !input.contains('\r')) {
-            fetchProviderPayloadOffMainThread(input) ?: ""
-        } else {
-            input
-        }
-        val imported = decodeSubscriptionPayload(payload)
+    fun mergeImported(imported: List<String>): MutableList<String> {
+        val existing = load()
+        if (imported.isEmpty()) return existing
         val merged = existing.toMutableList()
         imported.forEach { uri ->
             if (uri !in merged && merged.size < MAX_NODES) merged += uri
@@ -71,25 +66,15 @@ internal class AndroidNodeStore(context: Context) {
         return merged
     }
 
-    private fun fetchProviderPayloadOffMainThread(sourceUrl: String): String? {
-        var payload: String? = null
-        val worker = Thread({ payload = fetchHttpsPayload(sourceUrl) }, "amri-subscription-fetch")
-        worker.isDaemon = true
-        worker.start()
-        worker.join(FETCH_TOTAL_TIMEOUT_MS)
-        return if (worker.isAlive) null else payload
-    }
-
     companion object {
         private const val POOL_SLOT = "android-node-pool:v1"
         private const val MAX_NODES = 200
         private const val MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
         private const val FETCH_CONNECT_TIMEOUT_MS = 5_000
         private const val FETCH_READ_TIMEOUT_MS = 10_000
-        private const val FETCH_TOTAL_TIMEOUT_MS = 12_000L
         private const val MAX_REDIRECTS = 5
         private val SUPPORTED_SCHEMES = setOf(
-            "vless", "vmess", "trojan", "ss", "hysteria2", "hy2", "tuic",
+            "vless", "vmess", "trojan", "ss", "hysteria2", "hy2", "tuic", "wg", "wireguard",
         )
 
         fun isSupportedNodeUri(raw: String): Boolean {
@@ -97,7 +82,19 @@ internal class AndroidNodeStore(context: Context) {
             return scheme in SUPPORTED_SCHEMES && raw.length in 8..16_384
         }
 
+        fun readImport(text: String): List<String> {
+            if (text.length > MAX_PAYLOAD_BYTES) return emptyList()
+            val input = text.trim()
+            val payload = if (input.startsWith("https://") && !input.contains('\n') && !input.contains('\r')) {
+                fetchHttpsPayload(input) ?: return emptyList()
+            } else {
+                input
+            }
+            return decodeSubscriptionPayload(payload)
+        }
+
         internal fun decodeSubscriptionPayload(payload: String): List<String> {
+            if (payload.length > MAX_PAYLOAD_BYTES) return emptyList()
             val direct = payload.lineSequence()
                 .map(String::trim)
                 .filter(::isSupportedNodeUri)
@@ -127,8 +124,10 @@ internal class AndroidNodeStore(context: Context) {
         }
 
         private fun fetchHttpsPayload(sourceUrl: String): String? {
+            val startedAt = android.os.SystemClock.elapsedRealtime()
             var current = runCatching { URL(sourceUrl) }.getOrNull() ?: return null
             repeat(MAX_REDIRECTS + 1) { redirectIndex ->
+                if (android.os.SystemClock.elapsedRealtime() - startedAt >= 12_000L) return null
                 if (!current.protocol.equals("https", ignoreCase = true)) return null
                 val connection = (current.openConnection() as? HttpsURLConnection) ?: return null
                 try {
@@ -148,6 +147,7 @@ internal class AndroidNodeStore(context: Context) {
                                 val buffer = ByteArray(16 * 1024)
                                 var total = 0
                                 while (true) {
+                                    if (android.os.SystemClock.elapsedRealtime() - startedAt >= 12_000L) return null
                                     val read = input.read(buffer)
                                     if (read < 0) break
                                     total += read

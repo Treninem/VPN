@@ -381,8 +381,8 @@ fn connect_node(
     // Then pin the actual transport to one of those resolved IPs. This avoids a post-capture DNS
     // dependency while preserving the original hostname as TLS SNI when verification needs it.
     let original_host = request.endpoint.host.clone();
-    let bypass_ips = resolve_server_ips(&original_host, request.endpoint.port)?;
-    pin_transport_endpoint(&mut request, &original_host, &bypass_ips)?;
+    let resolved_ips = resolve_server_ips(&original_host, request.endpoint.port)?;
+    let pinned_ip = pin_transport_endpoint(&mut request, &original_host, &resolved_ips)?;
 
     let mut manager = TransportManager::new();
     manager
@@ -397,7 +397,7 @@ fn connect_node(
         .map_err(|error| error.to_string())?;
 
     let forwarding_config =
-        WindowsSystemForwardingConfig::new(local_port, bypass_ips, DEFAULT_WINDOWS_MTU)?;
+        WindowsSystemForwardingConfig::new(local_port, vec![pinned_ip], DEFAULT_WINDOWS_MTU)?;
     let forwarder = match WindowsSystemForwarder::start(forwarding_config) {
         Ok(forwarder) => forwarder,
         Err(error) => {
@@ -425,9 +425,9 @@ fn pin_transport_endpoint(
     request: &mut ConnectRequest,
     original_host: &str,
     resolved_ips: &[IpAddr],
-) -> Result<(), String> {
-    if original_host.parse::<IpAddr>().is_ok() {
-        return Ok(());
+) -> Result<IpAddr, String> {
+    if let Ok(ip) = original_host.parse::<IpAddr>() {
+        return Ok(ip);
     }
     let selected_ip = resolved_ips
         .first()
@@ -444,7 +444,7 @@ fn pin_transport_endpoint(
             .insert("server_name".into(), original_host.to_string());
     }
     request.endpoint.host = selected_ip.to_string();
-    Ok(())
+    Ok(*selected_ip)
 }
 
 fn disconnect_active(mut transport: ActiveTransport) -> Result<(), String> {
@@ -547,7 +547,9 @@ mod tests {
         .unwrap();
         let ip = "203.0.113.7".parse::<IpAddr>().unwrap();
 
-        pin_transport_endpoint(&mut request, "vpn.example", &[ip]).unwrap();
+        let alternate = "203.0.113.8".parse::<IpAddr>().unwrap();
+        let pinned = pin_transport_endpoint(&mut request, "vpn.example", &[ip, alternate]).unwrap();
+        assert_eq!(pinned, ip);
 
         assert_eq!(request.endpoint.host, "203.0.113.7");
         assert_eq!(

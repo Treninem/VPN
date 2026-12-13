@@ -10,8 +10,7 @@ use std::time::Duration;
 use thiserror::Error;
 use url::Url;
 
-#[cfg(target_os = "windows")]
-const MAX_SUBSCRIPTION_BYTES: u64 = 8 * 1024 * 1024;
+const MAX_SUBSCRIPTION_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum NodeProtocol {
@@ -47,6 +46,7 @@ impl NodeProtocol {
         matches!(
             self,
             Self::Vless
+                | Self::WireGuard
                 | Self::Vmess
                 | Self::Trojan
                 | Self::Shadowsocks
@@ -193,6 +193,13 @@ pub fn parse_node_uri(subscription_id: &str, raw: &str) -> Result<ImportedNode, 
     }
 
     let parsed = Url::parse(raw).ok();
+    if protocol == NodeProtocol::WireGuard
+        && !parsed.as_ref().is_some_and(|url| {
+            !url.username().is_empty() && url.host().is_some() && url.port().is_some()
+        })
+    {
+        return Err(SubscriptionError::InvalidNodeUri);
+    }
     let display_name = parsed
         .as_ref()
         .and_then(|url| url.fragment())
@@ -234,13 +241,16 @@ pub fn parse_subscription_text(subscription_id: &str, text: &str) -> Vec<Importe
         return fetch_subscription_url(subscription_id, trimmed).unwrap_or_default();
     }
 
-    parse_node_lines(subscription_id, text)
+    parse_subscription_payload(subscription_id, text)
 }
 
 /// Parses a provider response without ever treating the credential-bearing subscription URL itself
 /// as a node. Plain newline-delimited node links are accepted first; if none are present, the whole
 /// response is decoded using the common base64 variants used by subscription providers.
 pub fn parse_subscription_payload(subscription_id: &str, payload: &str) -> Vec<ImportedNode> {
+    if payload.len() > MAX_SUBSCRIPTION_BYTES {
+        return Vec::new();
+    }
     let direct = parse_node_lines(subscription_id, payload);
     if !direct.is_empty() {
         return direct;
@@ -250,7 +260,7 @@ pub fn parse_subscription_payload(subscription_id: &str, payload: &str) -> Vec<I
         .chars()
         .filter(|character| !character.is_whitespace())
         .collect();
-    if compact.is_empty() || compact.len() > 8 * 1024 * 1024 {
+    if compact.is_empty() {
         return Vec::new();
     }
 
@@ -311,17 +321,17 @@ fn fetch_subscription_url(
     }
     if response
         .content_length()
-        .is_some_and(|length| length > MAX_SUBSCRIPTION_BYTES)
+        .is_some_and(|length| length > MAX_SUBSCRIPTION_BYTES as u64)
     {
         return Err(SubscriptionError::InvalidSubscriptionPayload);
     }
 
     let mut bytes = Vec::new();
     response
-        .take(MAX_SUBSCRIPTION_BYTES + 1)
+        .take(MAX_SUBSCRIPTION_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| SubscriptionError::DownloadFailed)?;
-    if bytes.len() as u64 > MAX_SUBSCRIPTION_BYTES {
+    if bytes.len() > MAX_SUBSCRIPTION_BYTES {
         return Err(SubscriptionError::InvalidSubscriptionPayload);
     }
     let payload =
@@ -402,7 +412,7 @@ mod tests {
     fn base64_provider_payload_is_decoded() {
         let plain = "vless://id@example.com:443?security=tls#Amsterdam\ntrojan://pw@de.example.com:443#Berlin";
         let encoded = general_purpose::STANDARD.encode(plain);
-        let parsed = parse_subscription_payload("provider", &encoded);
+        let parsed = parse_subscription_text("provider", &encoded);
         assert_eq!(parsed.len(), 2);
         assert!(parsed
             .iter()
