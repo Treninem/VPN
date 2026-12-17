@@ -271,7 +271,14 @@ jobs:
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           export ANDROID_NDK_ROOT="$ANDROID_NDK_LATEST_HOME"
           export ANDROID_NDK="$ANDROID_NDK_LATEST_HOME"
-          gradle :app:testDebugUnitTest :app:assembleRelease --stacktrace
+          gradle :app:testDebugUnitTest :app:assembleRelease :app:bundleRelease --stacktrace
+          cp app/build/outputs/bundle/release/app-release.aab ../../AMRI-VPN-Android.aab
+          jarsigner -verify ../../AMRI-VPN-Android.aab | grep -F "jar verified."
+          for abi in arm64-v8a x86_64; do
+            for lib in libamri_android_ffi.so libsing_box.so; do
+              unzip -Z1 ../../AMRI-VPN-Android.aab | grep -Fx "base/lib/$abi/$lib"
+            done
+          done
           test -f app/build/outputs/apk/release/app-release.apk
           cp app/build/outputs/apk/release/app-release.apk ../../AMRI-VPN-Android.apk
           unzip -l ../../AMRI-VPN-Android.apk | grep -F "lib/arm64-v8a/libamri_android_ffi.so"
@@ -296,7 +303,63 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: release-android
-          path: AMRI-VPN-Android.apk
+          path: |
+            AMRI-VPN-Android.apk
+            AMRI-VPN-Android.aab
+          if-no-files-found: error
+
+  loopback-transport:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test encrypted forwarding, loss and recovery on local peers
+        run: |
+          set -euo pipefail
+          asset="sing-box-${SING_BOX_VERSION}-linux-amd64"
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/core.tar.gz" "https://github.com/SagerNet/sing-box/releases/download/v${SING_BOX_VERSION}/${asset}.tar.gz"
+          echo "12cb2816b52febb356f6a885b740cc8758c3f30b8ae0ca8edba80f0d2d35343f  $RUNNER_TEMP/core.tar.gz" | sha256sum -c
+          tar -xzf "$RUNNER_TEMP/core.tar.gz" -C "$RUNNER_TEMP" "$asset/sing-box"
+          AMRI_TEST_CORE="$RUNNER_TEMP/$asset/sing-box" cargo test -p amri-node-config --test loopback_transport -- --ignored --test-threads=1
+
+  test-packages:
+    if: github.event_name == 'pull_request'
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-windows
+          path: packages
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-android
+          path: packages
+      - name: Identify and checksum the final test packages
+        working-directory: packages
+        run: |
+          set -eu
+          python - <<'PYTHON'
+          import os, pathlib, re, tomllib
+          version = tomllib.loads(pathlib.Path("../Cargo.toml").read_text())["workspace"]["package"]["version"]
+          android = pathlib.Path("../apps/android/app/build.gradle.kts").read_text()
+          assert f'versionName = "{version}"' in android
+          code = re.search(r"versionCode = (\d+)", android)[1]
+          assert f'PRODUCT_VERSION "{version}"' in pathlib.Path("../packaging/windows/AMRI-VPN.nsi").read_text()
+          pathlib.Path("VERSION.txt").write_text(f"AMRI VPN {version} (test signing)\nAndroid versionCode {code}\nSource {os.environ['PR_HEAD']}\n")
+          PYTHON
+          sha256sum AMRI-VPN-Windows-Setup.exe AMRI-VPN-Windows-Portable.zip AMRI-VPN-Android.apk AMRI-VPN-Android.aab | tee SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          cat VERSION.txt
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AMRI-VPN-test-packages
+          path: packages/
           if-no-files-found: error
 
   compliance:

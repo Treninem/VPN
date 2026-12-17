@@ -74,7 +74,7 @@ internal class AndroidNodeStore(context: Context) {
         private const val FETCH_READ_TIMEOUT_MS = 10_000
         private const val MAX_REDIRECTS = 5
         private val SUPPORTED_SCHEMES = setOf(
-            "vless", "vmess", "trojan", "ss", "hysteria2", "hy2", "tuic",
+            "vless", "vmess", "trojan", "ss", "hysteria2", "hy2", "tuic", "wg", "wireguard",
         )
 
         fun isSupportedNodeUri(raw: String): Boolean {

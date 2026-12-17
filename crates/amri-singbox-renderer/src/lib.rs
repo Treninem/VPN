@@ -14,6 +14,36 @@ impl CoreConfigRenderer for ProductionSingBoxRenderer {
         outbound.insert("server_port".into(), json!(request.endpoint.port));
 
         match request.protocol {
+            NodeProtocol::WireGuard => {
+                let amri_transport::TransportCredentials::WireGuard {
+                    private_key,
+                    peer_public_key,
+                    preshared_key,
+                } = &request.credentials
+                else {
+                    return Err(AdapterError::new("WireGuard keys are required"));
+                };
+                let addresses: Vec<_> = request
+                    .options
+                    .get("address")
+                    .ok_or_else(|| AdapterError::new("WireGuard interface address is required"))?
+                    .split(',')
+                    .collect();
+                let mut peer = json!({
+                    "address":request.endpoint.host, "port":request.endpoint.port,
+                    "public_key":peer_public_key, "allowed_ips":["0.0.0.0/0","::/0"]
+                });
+                if let Some(key) = preshared_key {
+                    peer["pre_shared_key"] = json!(key.expose_secret());
+                }
+                return finish_config(
+                    request,
+                    json!({"endpoints":[{
+                        "tag":"proxy","type":"wireguard","system":false,"private_key":private_key.expose_secret(),
+                        "address":addresses,"peers":[peer]
+                    }]}),
+                );
+            }
             NodeProtocol::Vmess => {
                 let secret = single_secret(request)?;
                 outbound.insert("type".into(), json!("vmess"));
@@ -99,25 +129,28 @@ impl CoreConfigRenderer for ProductionSingBoxRenderer {
             }
         }
 
-        let mut root = json!({
-            "log": { "disabled": true },
-            "outbounds": [Value::Object(outbound)],
-            "route": { "final": "proxy" }
-        });
-
-        if let Some(port) = option_u16(request, "local_port")? {
-            root["inbounds"] = json!([{
-                "type": "mixed",
-                "tag": "amri-local",
-                "listen": "127.0.0.1",
-                "listen_port": port
-            }]);
-        }
-
-        serde_json::to_string(&root)
-            .map(RenderedConfig::new)
-            .map_err(|_| AdapterError::new("failed to render external core configuration"))
+        finish_config(request, json!({"outbounds":[Value::Object(outbound)]}))
     }
+}
+
+fn finish_config(
+    request: &ConnectRequest,
+    mut root: Value,
+) -> Result<RenderedConfig, AdapterError> {
+    root["log"] = json!({"disabled":true});
+    root["route"] = json!({"final":"proxy"});
+    if let Some(port) = option_u16(request, "local_port")? {
+        root["inbounds"] = json!([{
+            "type": "mixed",
+            "tag": "amri-local",
+            "listen": "127.0.0.1",
+            "listen_port": port
+        }]);
+    }
+
+    serde_json::to_string(&root)
+        .map(RenderedConfig::new)
+        .map_err(|_| AdapterError::new("failed to render external core configuration"))
 }
 
 fn attach_tls(

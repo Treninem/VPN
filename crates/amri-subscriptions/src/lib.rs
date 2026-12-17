@@ -46,6 +46,7 @@ impl NodeProtocol {
         matches!(
             self,
             Self::Vless
+                | Self::WireGuard
                 | Self::Vmess
                 | Self::Trojan
                 | Self::Shadowsocks
@@ -192,6 +193,13 @@ pub fn parse_node_uri(subscription_id: &str, raw: &str) -> Result<ImportedNode, 
     }
 
     let parsed = Url::parse(raw).ok();
+    if protocol == NodeProtocol::WireGuard
+        && !parsed.as_ref().is_some_and(|url| {
+            !url.username().is_empty() && url.host().is_some() && url.port().is_some()
+        })
+    {
+        return Err(SubscriptionError::InvalidNodeUri);
+    }
     let display_name = parsed
         .as_ref()
         .and_then(|url| url.fragment())

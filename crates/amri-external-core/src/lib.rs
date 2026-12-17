@@ -509,6 +509,7 @@ pub fn sing_box_process_spec(executable: impl Into<PathBuf>) -> ExternalCoreSpec
         executable: executable.into(),
         args: vec!["run".into(), "-c".into(), "stdin".into()],
         supported_protocols: vec![
+            NodeProtocol::WireGuard,
             NodeProtocol::Vless,
             NodeProtocol::Vmess,
             NodeProtocol::Trojan,
