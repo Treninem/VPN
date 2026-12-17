@@ -388,18 +388,22 @@ class MainActivity : Activity() {
             .setMessage(getString(R.string.import_vpn_links_hint))
             .setView(input)
             .setPositiveButton(getString(R.string.import_action)) { _, _ ->
-                runCatching {
-                    val store = AndroidNodeStore(this)
-                    val nodes = store.importText(input.text.toString())
-                    if (nodes.isNotEmpty()) {
-                        val selected = uiPreferences().getInt(KEY_SELECTED_NODE, 0).coerceIn(nodes.indices)
-                        uiPreferences().edit().putInt(KEY_SELECTED_NODE, selected).apply()
+                val text = input.text.toString()
+                Thread({
+                    val imported = runCatching { AndroidNodeStore.readImport(text) }.getOrDefault(emptyList())
+                    runOnUiThread {
+                        if (isFinishing || isDestroyed) return@runOnUiThread
+                        if (imported.isNotEmpty()) {
+                            runCatching {
+                                val nodes = AndroidNodeStore(this).mergeImported(imported)
+                                val selected = uiPreferences().getInt(KEY_SELECTED_NODE, 0).coerceIn(nodes.indices)
+                                uiPreferences().edit().putInt(KEY_SELECTED_NODE, selected).apply()
+                            }.onFailure { AmriVpnService.STATE.fail() }
+                        }
+                        refreshRouteSummary()
+                        refreshState()
                     }
-                }.onFailure {
-                    AmriVpnService.STATE.fail()
-                }
-                refreshRouteSummary()
-                refreshState()
+                }, "amri-subscription-import").start()
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()

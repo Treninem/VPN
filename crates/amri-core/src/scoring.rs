@@ -126,7 +126,7 @@ fn sample_averages(
 }
 
 pub fn score_candidate(candidate: &RouteCandidate, profile: ScoringProfile) -> ScoreBreakdown {
-    if candidate.quarantined || candidate.samples.is_empty() {
+    if candidate.quarantined || !candidate.samples.iter().any(|sample| sample.success) {
         return ScoreBreakdown {
             score: 0.0,
             confidence: 0.0,
